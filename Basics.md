@@ -3102,3 +3102,218 @@ grep -nE 'ansible_user|ansible_ssh_user|ansible_become|remote_user|become:' \
 This is a read-only search. It may not find settings defined indirectly through roles or variables, but it is a useful starting point.
 
 The key lesson: **Ansible is an automation engine, not a Linux user.** There is no requirement to create a Linux account named `ansible` on every managed node.
+(osp25.1) root@cont1:~# grep -nE 'ansible_user|ansible_ssh_user|ansible_become|remote_user|become:' \
+/root/kolla-ansible/ansible/*.yml
+/root/kolla-ansible/ansible/migrate-valkey.yml:21:      become: true
+/root/kolla-ansible/ansible/migrate-valkey.yml:55:          become: true
+/root/kolla-ansible/ansible/migrate-valkey.yml:68:          become: true
+/root/kolla-ansible/ansible/migrate-valkey.yml:78:          become: true
+/root/kolla-ansible/ansible/migrate-valkey.yml:86:          become: true
+/root/kolla-ansible/ansible/migrate-valkey.yml:93:          become: true
+/root/kolla-ansible/ansible/migrate-valkey.yml:104:          become: true
+/root/kolla-ansible/ansible/migrate-valkey.yml:117:          become: true
+/root/kolla-ansible/ansible/migrate-valkey.yml:124:          become: true
+/root/kolla-ansible/ansible/migrate-valkey.yml:131:          become: true
+/root/kolla-ansible/ansible/post-deploy.yml:19:      become: "{{ needs_root }}"
+/root/kolla-ansible/ansible/post-deploy.yml:31:      become: "{{ needs_root }}"
+/root/kolla-ansible/ansible/post-deploy.yml:40:      become: "{{ needs_root }}"
+/root/kolla-ansible/ansible/post-deploy.yml:49:      become: "{{ needs_root }}"
+/root/kolla-ansible/ansible/post-deploy.yml:58:      become: "{{ needs_root }}"
+/root/kolla-ansible/ansible/post-deploy.yml:70:        octavia_openrc_become: "{{ needs_root }}"
+(osp25.1) root@cont1:~#
+
+this part is getting messy and confusing
+Fair enough. Let's stop here. We're going too deep into configuration files before the basic concept is clear.
+
+Let's simplify everything.
+
+### Remember just these 3 things
+
+**1. Ansible user**
+
+This is the Linux account Ansible uses to log in to another server through SSH.
+
+Example: `root`, `ubuntu`, `kolla`.
+
+There is no mandatory Linux user named `ansible`.
+
+**2. Become**
+
+After logging in, Ansible can switch to another Linux account using `sudo`.
+
+Example:
+
+```text
+SSH login: ubuntu
+       |
+       | sudo
+       v
+Become user: root
+```
+
+**3. Your current environment**
+
+From the outputs you shared:
+
+- You run Ansible as `root` on cont1.
+- No default SSH username is configured.
+- No active SSH username is specified in `/root/multinode`.
+- Privilege escalation is disabled by default.
+- When enabled, the default become user is `root`.
+
+We haven't yet established the exact SSH user used during a Kolla deployment. That's okay. We don't need to investigate it right now.
+
+### Let's make sure you understand the concept
+
+Imagine:
+
+- Control node: `cont1`
+- Managed node: `comp1`
+- Linux user on comp1: `ubuntu`
+- Ansible needs root privileges to perform an operation.
+
+What happens?
+
+1. Ansible connects to comp1 using SSH as `ubuntu`.
+2. Ansible uses sudo to become `root`.
+3. Ansible performs the task.
+
+**That's the entire concept for now.**
+
+Don't run any more commands. Let's get comfortable with this before moving ahead.
+Great. Let's move to the next concept: **Ansible Facts**.
+
+This is one of the most important concepts because Kolla-Ansible uses facts to understand the servers before configuring OpenStack services.
+
+# Lesson 4: Ansible Facts
+
+### 1. First, understand the problem
+
+Imagine you have 30 servers in your OpenStack environment.
+
+Ansible needs to know things about each server:
+
+- What operating system is installed?
+- Which Linux distribution and version?
+- How much RAM is available?
+- How many CPUs?
+- What is the hostname?
+- What IP addresses and network interfaces exist?
+- Which Python interpreter is available?
+
+You could manually write all this information into an inventory.
+
+But imagine maintaining that information for 30, 50 or 100 servers!
+
+Ansible solves this using **Facts**.
+
+### 2. What exactly are Facts?
+
+Facts are pieces of information Ansible automatically collects from managed nodes.
+
+For example, imagine Ansible connects to `comp1` and discovers:
+
+```yaml
+ansible_hostname: comp1
+ansible_distribution: Ubuntu
+ansible_distribution_version: "24.04"
+ansible_os_family: Debian
+ansible_processor_vcpus: 64
+ansible_memtotal_mb: 262144
+```
+
+These are examples of Ansible facts.
+
+Think of it this way:
+
+**Inventory tells Ansible which servers exist. Facts tell Ansible what those servers look like.**
+
+### 3. How does Ansible collect Facts?
+
+When Ansible executes a playbook, it normally performs a task called:
+
+```yaml
+gather_facts: true
+```
+
+This invokes the `ansible.builtin.setup` module.
+
+The process looks like this:
+
+```text
+             cont1
+        (Ansible Control Node)
+                 |
+                 | SSH
+                 v
+               comp1
+                 |
+                 | Collect system information
+                 v
+          Ansible setup module
+                 |
+                 v
+          Facts returned to cont1
+                 |
+                 v
+          Available to playbook
+```
+
+Ansible can then use these facts to make decisions.
+
+### 4. Why are Facts useful in Kolla-Ansible?
+
+Imagine Kolla-Ansible needs to configure a service differently depending on the operating system.
+
+Conceptually, it could use:
+
+```yaml
+- name: Configure Ubuntu-specific settings
+  ansible.builtin.debug:
+    msg: "This server runs Ubuntu"
+  when: ansible_distribution == "Ubuntu"
+```
+
+Here:
+
+- `ansible_distribution` is a fact.
+- `when` is a conditional.
+- The task executes only when the condition is true.
+
+This is how automation can adapt to different servers without requiring separate playbooks for every machine.
+
+### 5. Facts vs Inventory Variables
+
+This distinction is important:
+
+| Facts | Inventory variables |
+|---|---|
+| Usually discovered automatically | Usually defined by an administrator |
+| Describe the managed server | Define configuration for the server |
+| Example: Ubuntu 24.04 | Example: `ansible_user=root` |
+| Example: 64 CPUs | Example: `network_interface=bond0` |
+
+### 6. Let's check your understanding
+
+Suppose your inventory contains:
+
+```ini
+[compute]
+comp1
+comp2
+```
+
+Ansible connects to `comp1` and discovers:
+
+```yaml
+ansible_distribution: Ubuntu
+ansible_processor_vcpus: 64
+```
+
+Tell me:
+
+1. Is `comp1` an inventory entry or a fact?
+2. Is `ansible_distribution` an inventory variable or a fact?
+3. If Kolla-Ansible needs to check whether a server runs Ubuntu, which fact could it use?
+
+Once this is clear, we'll look at **Variables** and understand how Ansible combines inventory variables, facts and playbook variables.

@@ -3528,5 +3528,378 @@ Our next concepts will be:
 3. **Handlers** – How Ansible triggers service restarts when configuration changes.
 4. **Roles** – How large automation projects organise thousands of tasks.
 5. **Playbooks and Task Execution** – How Kolla-Ansible orchestrates everything.
+   
 
 Eventually, we'll trace an actual Kolla-Ansible deployment from its entry point to the creation and configuration of an OpenStack container.ar, we'll look at **Variables** and understand how Ansible combines inventory variables, facts and playbook variables.
+Exactly right! All three answers are correct. 👍
+
+```text
+Variable name  = database_name
+Variable value = keystone
+Output         = keystone
+```
+
+Now let's move to the next concept, which is particularly important for understanding Kolla-Ansible.
+
+# Lesson 6: Jinja2 Templates
+
+You already know that variables store values. But how does Kolla-Ansible use those values to generate actual OpenStack configuration files?
+
+That's where **Jinja2 templates** come in.
+
+## 1. Understand the problem
+
+Imagine you have three OpenStack controllers:
+
+- cont1
+- cont2
+- cont3
+
+All three need a `nova.conf` configuration file.
+
+Some configuration values might be identical, while others might depend on the individual controller.
+
+Instead of manually creating three separate configuration files, Kolla-Ansible uses templates.
+
+A template is a file containing:
+- Normal configuration text.
+- Variables.
+- Conditions.
+- Sometimes loops.
+
+## 2. A simple example
+
+Imagine this template:
+
+**File: `nova.conf.j2`**
+
+```ini
+[DEFAULT]
+my_ip = {{ api_interface_address }}
+transport_url = {{ transport_url }}
+```
+
+And these variables:
+
+```yaml
+api_interface_address: 10.10.13.11
+transport_url: rabbit://user:password@rabbitmq:5672/
+```
+
+Ansible processes the template and generates:
+
+**Generated file: `nova.conf`**
+
+```ini
+[DEFAULT]
+my_ip = 10.10.13.11
+transport_url = rabbit://user:password@rabbitmq:5672/
+```
+
+Notice the difference:
+
+| Template | Generated configuration |
+|---|---|
+| `nova.conf.j2` | `nova.conf` |
+| Contains Jinja2 expressions | Contains actual values |
+| Used as an input | Used by the OpenStack service |
+
+The `.j2` extension is a common naming convention for Jinja2 templates.
+
+## 3. How does Ansible generate the file?
+
+Ansible has a built-in module:
+
+```yaml
+ansible.builtin.template
+```
+
+Example:
+
+```yaml
+- name: Generate Nova configuration
+  ansible.builtin.template:
+    src: nova.conf.j2
+    dest: /etc/nova/nova.conf
+```
+
+Meaning:
+
+- `src`: Template file Ansible reads.
+- `dest`: Location where the generated configuration is placed.
+
+Ansible renders the template using the available variables and writes the resulting file to the destination.
+
+## 4. How Kolla-Ansible uses this
+
+Think about your OpenStack environment.
+
+You have configuration files such as:
+
+```text
+nova.conf
+neutron.conf
+keystone.conf
+octavia.conf
+```
+
+Kolla-Ansible maintains templates for these services and uses Ansible to render and distribute their configurations.
+
+A simplified workflow:
+
+```text
+/etc/kolla/globals.yml
+          |
+          v
+    Ansible variables
+          |
+          v
+    Jinja2 template
+       nova.conf.j2
+          |
+          v
+    Ansible template module
+          |
+          v
+    Generated nova.conf
+          |
+          v
+    Nova container uses configuration
+```
+
+This is a simplified illustration; Kolla has additional layers for service-specific configuration, host placement and container configuration.
+
+## 5. One more important Jinja2 feature: Conditions
+
+Templates can also contain conditions.
+
+For example:
+
+```jinja2
+{% if enable_octavia | bool %}
+[octavia]
+enabled = true
+{% endif %}
+```
+
+If `enable_octavia` is true, the section is generated.
+
+If it is false, the section is omitted.
+
+There are two Jinja2 syntaxes worth remembering:
+
+| Syntax | Purpose |
+|---|---|
+| `{{ variable }}` | Insert a value |
+| `{% ... %}` | Execute template logic, such as conditions and loops |
+
+---
+
+### Quick knowledge check
+
+Suppose you have:
+
+```yaml
+database_port: 3306
+```
+
+And this template:
+
+```ini
+[database]
+port = {{ database_port }}
+```
+
+**Question 1:** What will the generated configuration contain?
+
+**Question 2:** Which Ansible module is responsible for rendering a Jinja2 template into a file?
+
+After this, we'll learn **Conditions and Loops**, which explain how Kolla-Ansible decides which tasks to execute and how it handles multiple servers or services.
+Perfect! Both answers are correct. ✅
+
+1. Generated configuration:
+   ```ini
+   [database]
+   port = 3306
+   ```
+
+2. Ansible module: `ansible.builtin.template`
+
+You're following the concepts well. Let's move forward.
+
+# Lesson 7: Conditions and Loops
+
+These two concepts are used extensively in automation projects like Kolla-Ansible.
+
+## Part 1: Conditions (`when`)
+
+### 1. What is a condition?
+
+A condition tells Ansible:
+
+**Execute this task only when a particular condition is true.**
+
+Imagine your OpenStack environment has Ubuntu servers, and you want to execute a task only on Ubuntu.
+
+Example:
+
+```yaml
+- name: Install Ubuntu package
+  ansible.builtin.debug:
+    msg: "This is an Ubuntu server"
+  when: ansible_distribution == "Ubuntu"
+```
+
+Let's understand it:
+
+| Component | Meaning |
+|---|---|
+| `name` | Task description |
+| `debug` | Module being executed |
+| `msg` | Message to display |
+| `when` | Condition that must be true |
+| `ansible_distribution` | Ansible fact |
+
+If the server runs Ubuntu, the task executes.
+
+If the server runs Rocky Linux, the task is skipped.
+
+### 2. How does this help Kolla-Ansible?
+
+Imagine Kolla-Ansible has:
+
+```yaml
+when: enable_octavia | bool
+```
+
+This means the task executes only when Octavia is enabled.
+
+In your environment, you have:
+
+```yaml
+enable_octavia: "yes"
+```
+
+So the condition evaluates to true.
+
+The `| bool` converts values such as `"yes"`, `"no"`, `"true"` and `"false"` into Boolean values.
+
+---
+
+## Part 2: Loops (`loop`)
+
+### 1. What is a loop?
+
+A loop tells Ansible to execute the same task repeatedly for multiple items.
+
+Imagine you want to display three OpenStack services.
+
+Without a loop:
+
+```yaml
+- name: Display Nova
+  ansible.builtin.debug:
+    msg: "Nova"
+
+- name: Display Neutron
+  ansible.builtin.debug:
+    msg: "Neutron"
+
+- name: Display Keystone
+  ansible.builtin.debug:
+    msg: "Keystone"
+```
+
+This requires three separate tasks.
+
+With a loop:
+
+```yaml
+- name: Display OpenStack services
+  ansible.builtin.debug:
+    msg: "{{ item }}"
+  loop:
+    - nova
+    - neutron
+    - keystone
+```
+
+Here, `item` represents the current value in the loop.
+
+Execution:
+
+```text
+First iteration  → item = nova
+Second iteration → item = neutron
+Third iteration  → item = keystone
+```
+
+One task executes three times.
+
+### 2. How does this help Kolla-Ansible?
+
+Imagine Kolla-Ansible needs to manage several containers:
+
+```yaml
+loop:
+  - nova_api
+  - nova_scheduler
+  - nova_conductor
+```
+
+It can use one task to perform an operation on all three containers.
+
+This avoids writing separate tasks for every service.
+
+---
+
+## Part 3: Conditions and Loops together
+
+You can combine both.
+
+```yaml
+- name: Display enabled services
+  ansible.builtin.debug:
+    msg: "Managing {{ item }}"
+  loop:
+    - nova
+    - neutron
+    - octavia
+  when: enable_octavia | bool
+```
+
+For this simplified example, if `enable_octavia` is true, the task executes for all three items.
+
+**Important:** The condition applies to the whole task, not just the Octavia item.
+
+---
+
+## Quick knowledge check
+
+Consider:
+
+```yaml
+- name: Check services
+  ansible.builtin.debug:
+    msg: "{{ item }}"
+  loop:
+    - nova
+    - neutron
+    - octavia
+  when: enable_octavia | bool
+```
+
+And:
+
+```yaml
+enable_octavia: "yes"
+```
+
+Answer these:
+
+1. How many times will the task execute?
+2. What does `item` represent?
+3. What happens if `enable_octavia` is `"no"`?
+
+Once you understand this, we'll move to **Handlers**, which are especially important for understanding how Kolla-Ansible handles configuration changes and service restarts.
+

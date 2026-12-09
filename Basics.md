@@ -3316,4 +3316,217 @@ Tell me:
 2. Is `ansible_distribution` an inventory variable or a fact?
 3. If Kolla-Ansible needs to check whether a server runs Ubuntu, which fact could it use?
 
-Once this is clear, we'll look at **Variables** and understand how Ansible combines inventory variables, facts and playbook variables.
+Once this is cleLet's move ahead. Now that you understand Inventory and Facts, the next important concept is **Ansible Variables**.
+
+This is especially important for Kolla-Ansible because almost everything you configure in `globals.yml` is driven by variables.
+
+# Lesson 5: Ansible Variables
+
+## 1. What is a variable?
+
+A variable is simply a named value that Ansible can use while executing automation.
+
+For example:
+
+```yaml
+service_name: nova
+service_port: 8774
+container_engine: docker
+```
+
+Here:
+
+| Variable | Value |
+|---|---|
+| `service_name` | nova |
+| `service_port` | 8774 |
+| `container_engine` | docker |
+
+Think of a variable as a box containing information.
+
+Instead of repeatedly writing `nova`, you can refer to the variable `service_name`.
+
+## 2. How does Ansible use variables?
+
+Consider this playbook:
+
+```yaml
+- name: Display OpenStack service
+  hosts: localhost
+  gather_facts: false
+
+  vars:
+    service_name: nova
+
+  tasks:
+    - name: Print service name
+      ansible.builtin.debug:
+        msg: "The service is {{ service_name }}"
+```
+
+Output:
+
+```text
+TASK [Print service name]
+ok: [localhost] =>
+  msg: The service is nova
+```
+
+Notice this:
+
+```yaml
+{{ service_name }}
+```
+
+This is called **Jinja2 variable syntax**.
+
+It tells Ansible to replace the expression with the variable's actual value.
+
+For example:
+
+```yaml
+service_name: nova
+```
+
+becomes:
+
+```text
+The service is nova
+```
+
+## 3. Where can variables be defined?
+
+Ansible variables can come from several places.
+
+Some important sources are:
+
+| Location | Purpose |
+|---|---|
+| Inventory | Host and group-specific configuration |
+| Playbook | Variables defined directly inside a play |
+| `group_vars` | Variables shared by a group of servers |
+| `host_vars` | Variables specific to an individual server |
+| Role defaults | Default values provided by a role |
+| Role vars | Variables defined inside a role |
+| Extra variables | Values passed through the command line |
+
+Don't worry about memorising all these right now. We'll understand them individually later.
+
+## 4. Let's connect this to Kolla-Ansible
+
+Open your Kolla configuration:
+
+```text
+/etc/kolla/globals.yml
+```
+
+You may have configurations similar to:
+
+```yaml
+kolla_base_distro: ubuntu
+kolla_install_type: source
+enable_haproxy: "yes"
+enable_octavia: "yes"
+neutron_plugin_agent: openvswitch
+```
+
+These are variables.
+
+What does Kolla-Ansible do with them?
+
+Imagine you have:
+
+```yaml
+enable_octavia: "yes"
+```
+
+Kolla-Ansible uses this configuration to determine whether Octavia-related automation should be included.
+
+Similarly:
+
+```yaml
+neutron_plugin_agent: openvswitch
+```
+
+helps determine which Neutron agent configuration and deployment logic should be used.
+
+**Important:** A variable doesn't perform an operation by itself. It provides information that Ansible tasks, conditions and templates can use.
+
+## 5. What is Jinja2?
+
+You just saw:
+
+```yaml
+{{ service_name }}
+```
+
+This is Jinja2 syntax.
+
+Jinja2 is a templating engine used by Ansible to dynamically generate configuration files.
+
+For example, imagine a template:
+
+```ini
+[DEFAULT]
+transport_url = {{ transport_url }}
+```
+
+And the variable:
+
+```yaml
+transport_url: rabbit://user:password@rabbitmq:5672/
+```
+
+Ansible can render the template into:
+
+```ini
+[DEFAULT]
+transport_url = rabbit://user:password@rabbitmq:5672/
+```
+
+This is extremely important in Kolla-Ansible.
+
+Kolla uses templates to generate configuration files for OpenStack services, such as:
+
+- `nova.conf`
+- `neutron.conf`
+- `keystone.conf`
+- `octavia.conf`
+
+We'll study templates properly in a separate lesson.
+
+---
+
+## 6. Test your understanding
+
+Consider:
+
+```yaml
+vars:
+  database_name: keystone
+
+tasks:
+  - name: Display database
+    ansible.builtin.debug:
+      msg: "{{ database_name }}"
+```
+
+Answer these three questions:
+
+1. What is the variable name?
+2. What is its value?
+3. What will Ansible print?
+
+---
+
+### What comes after Variables?
+
+Our next concepts will be:
+
+1. **Jinja2 Templates** – How Kolla generates OpenStack configuration files.
+2. **Conditions and Loops** – How Ansible decides what to execute and repeats tasks.
+3. **Handlers** – How Ansible triggers service restarts when configuration changes.
+4. **Roles** – How large automation projects organise thousands of tasks.
+5. **Playbooks and Task Execution** – How Kolla-Ansible orchestrates everything.
+
+Eventually, we'll trace an actual Kolla-Ansible deployment from its entry point to the creation and configuration of an OpenStack container.ar, we'll look at **Variables** and understand how Ansible combines inventory variables, facts and playbook variables.

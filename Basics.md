@@ -1197,3 +1197,446 @@ We will also investigate how the inventory influences the actual OpenStack deplo
 **One request:** Run the five practical commands above and share their output. We will use your actual Ansible 2.18.19 environment as our classroom rather than creating an unrelated theoretical environment.
 
 I want you to reach a stage where you can independently read Kolla-Ansible's source code and understand what it is doing, not just execute its commands.
+
+root@cont1:~# source /opt/osp25.1/bin/activate
+(osp25.1) root@cont1:~# ansible --version
+ansible [core 2.18.19]
+  config file = /etc/ansible/ansible.cfg
+  configured module search path = ['/root/.ansible/plugins/modules', '/usr/share/ansible/plugins/modules']
+  ansible python module location = /opt/osp25.1/lib/python3.12/site-packages/ansible
+  ansible collection location = /root/.ansible/collections:/usr/share/ansible/collections
+  executable location = /opt/osp25.1/bin/ansible
+  python version = 3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0] (/opt/osp25.1/bin/python3)
+  jinja version = 3.1.6
+  libyaml = True
+(osp25.1) root@cont1:~# ansible-playbook --version
+ansible-playbook [core 2.18.19]
+  config file = /etc/ansible/ansible.cfg
+  configured module search path = ['/root/.ansible/plugins/modules', '/usr/share/ansible/plugins/modules']
+  ansible python module location = /opt/osp25.1/lib/python3.12/site-packages/ansible
+  ansible collection location = /root/.ansible/collections:/usr/share/ansible/collections
+  executable location = /opt/osp25.1/bin/ansible-playbook
+  python version = 3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0] (/opt/osp25.1/bin/python3)
+  jinja version = 3.1.6
+  libyaml = True
+(osp25.1) root@cont1:~# ansible-galaxy --version
+ansible-galaxy [core 2.18.19]
+  config file = /etc/ansible/ansible.cfg
+  configured module search path = ['/root/.ansible/plugins/modules', '/usr/share/ansible/plugins/modules']
+  ansible python module location = /opt/osp25.1/lib/python3.12/site-packages/ansible
+  ansible collection location = /root/.ansible/collections:/usr/share/ansible/collections
+  executable location = /opt/osp25.1/bin/ansible-galaxy
+  python version = 3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0] (/opt/osp25.1/bin/python3)
+  jinja version = 3.1.6
+  libyaml = True
+(osp25.1) root@cont1:~# pip show ansible-core
+Name: ansible-core
+Version: 2.18.19
+Summary: Radically simple IT automation
+Home-page: https://ansible.com/
+Author: Ansible Project
+Author-email:
+License:
+Location: /opt/osp25.1/lib/python3.12/site-packages
+Requires: cryptography, jinja2, packaging, PyYAML, resolvelib
+Required-by: kolla-ansible
+(osp25.1) root@cont1:~# ansible-doc -l | head -30
+ansible.builtin.add_host                                   Add a host (and ...
+ansible.builtin.apt                                        Manages apt-pack...
+ansible.builtin.apt_key                                    Add or remove an...
+ansible.builtin.apt_repository                             Add and remove A...
+ansible.builtin.assemble                                   Assemble configu...
+ansible.builtin.assert                                     Asserts given ex...
+ansible.builtin.async_status                               Obtain status of...
+ansible.builtin.blockinfile                                Insert/update/re...
+ansible.builtin.command                                    Execute commands...
+ansible.builtin.copy                                       Copy files to re...
+ansible.builtin.cron                                       Manage cron.d an...
+ansible.builtin.deb822_repository                          Add and remove d...
+ansible.builtin.debconf                                    Configure a .deb...
+ansible.builtin.debug                                      Print statements...
+ansible.builtin.dnf                                        Manages packages...
+ansible.builtin.dnf5                                       Manages packages...
+ansible.builtin.dpkg_selections                            Dpkg package sel...
+ansible.builtin.expect                                     Executes a comma...
+ansible.builtin.fail                                       Fail with custom...
+ansible.builtin.fetch                                      Fetch files from...
+ansible.builtin.file                                       Manage files and...
+ansible.builtin.find                                       Return a list of...
+ansible.builtin.gather_facts                               Gathers facts ab...
+ansible.builtin.get_url                                    Downloads files ...
+ansible.builtin.getent                                     A wrapper to the...
+ansible.builtin.git                                        Deploy software ...
+ansible.builtin.group                                      Add or remove gr...
+ansible.builtin.group_by                                   Create Ansible g...
+ansible.builtin.hostname                                   Manage hostname
+ansible.builtin.import_playbook                            Import a playboo...
+(osp25.1) root@cont1:~#
+Excellent. Now we have confirmed something important: your actual Kolla-Ansible environment is using **Ansible Core 2.18.19**, installed inside your Python virtual environment.
+
+Let's examine your output like an Ansible engineer would, rather than simply checking whether the commands work.
+
+# Lesson 2: Understanding your actual Ansible installation
+
+## 1. What happens when you activate the virtual environment?
+
+You executed:
+
+```bash
+source /opt/osp25.1/bin/activate
+```
+
+Your prompt changed to:
+
+```text
+(osp25.1) root@cont1:~#
+```
+
+What does this mean?
+
+Your system now uses the Python environment located at:
+
+```text
+/opt/osp25.1/
+```
+
+This environment contains the Python packages required by your Kolla-Ansible installation.
+
+Your Ansible installation is not necessarily the same as the system-wide Ansible installation.
+
+Look at this line:
+
+```text
+executable location = /opt/osp25.1/bin/ansible
+```
+
+This tells us that when you execute:
+
+```bash
+ansible
+```
+
+Linux finds the executable inside your virtual environment.
+
+Similarly:
+
+```text
+ansible python module location =
+/opt/osp25.1/lib/python3.12/site-packages/ansible
+```
+
+This is where the Ansible Core Python package is installed.
+
+And:
+
+```text
+python version = 3.12.3
+```
+
+This is the Python interpreter used by your Ansible installation.
+
+### Understand the relationship
+
+```text
+cont1
+  |
+  +-- Python Virtual Environment
+         |
+         +-- /opt/osp25.1/
+                |
+                +-- bin/
+                |    |
+                |    +-- ansible
+                |    +-- ansible-playbook
+                |    +-- ansible-galaxy
+                |    +-- ansible-doc
+                |
+                +-- lib/python3.12/
+                     |
+                     +-- site-packages/
+                            |
+                            +-- ansible/
+                            +-- kolla_ansible/
+                            +-- jinja2/
+                            +-- yaml/
+```
+
+This is a simplified view of your installation.
+
+**Important:** Kolla-Ansible is installed in the same Python environment, but it is a separate Python package from Ansible Core.
+
+---
+
+## 2. Let's understand your Ansible configuration file
+
+You got:
+
+```text
+config file = /etc/ansible/ansible.cfg
+```
+
+This is very important.
+
+Ansible has a configuration file that controls its default execution behaviour.
+
+For example, it can control:
+
+- Default inventory location.
+- Number of parallel connections.
+- SSH connection settings.
+- Privilege escalation defaults.
+- Default roles and collections paths.
+- Output formatting.
+- Fact caching.
+
+Think of `ansible.cfg` as the configuration file for the Ansible engine itself.
+
+It is different from the Kolla-Ansible configuration file.
+
+For example:
+
+| Configuration | Responsibility |
+|---|---|
+| `/etc/ansible/ansible.cfg` | Ansible execution behaviour |
+| `/etc/kolla/globals.yml` | OpenStack deployment configuration |
+| Kolla-Ansible inventory | Infrastructure hosts and groups |
+
+One important detail: Ansible can discover configuration files from multiple locations, and its precedence rules determine which one is used. We will study that later.
+
+For now, let's inspect your configuration:
+
+```bash
+ansible-config dump --only-changed
+```
+
+This is a read-only command.
+
+It displays settings that differ from Ansible's defaults.
+
+Also execute:
+
+```bash
+ansible-config view
+```
+
+This displays the active configuration file's contents.
+
+Do not modify anything.
+
+## 3. What are these module search paths?
+
+Your output:
+
+```text
+configured module search path =
+['/root/.ansible/plugins/modules',
+ '/usr/share/ansible/plugins/modules']
+```
+
+Remember our earlier discussion about modules?
+
+Ansible uses modules to perform operations on managed machines.
+
+For example:
+
+```yaml
+ansible.builtin.copy:
+```
+
+Ansible needs to locate the implementation of the `copy` module.
+
+These paths tell Ansible where to look for additional modules.
+
+There is another important line:
+
+```text
+ansible collection location =
+/root/.ansible/collections:/usr/share/ansible/collections
+```
+
+This is where Ansible searches for installed collections.
+
+Remember our example:
+
+```yaml
+community.docker.docker_container:
+```
+
+Ansible needs to find the `community.docker` collection before it can use that module.
+
+The paths above tell it where to search.
+
+We will later investigate which collections Kolla-Ansible actually uses.
+
+---
+
+## 4. What did `pip show ansible-core` tell us?
+
+Your output contains:
+
+```text
+Name: ansible-core
+Version: 2.18.19
+Required-by: kolla-ansible
+```
+
+This is particularly interesting.
+
+It tells us:
+
+1. Ansible Core version 2.18.19 is installed.
+2. It is installed inside your Kolla-Ansible virtual environment.
+3. Kolla-Ansible declares Ansible Core as a dependency.
+
+In other words:
+
+```text
+Kolla-Ansible
+      |
+      | Requires
+      v
+ Ansible Core
+      |
+      v
+ Executes automation
+```
+
+This confirms the relationship we discussed earlier.
+
+---
+
+## 5. Understanding `ansible-doc -l`
+
+You executed:
+
+```bash
+ansible-doc -l | head -30
+```
+
+And received:
+
+```text
+ansible.builtin.apt
+ansible.builtin.copy
+ansible.builtin.command
+ansible.builtin.debug
+ansible.builtin.file
+ansible.builtin.service
+```
+
+This command lists available Ansible module documentation.
+
+Here is something I want you to understand.
+
+Suppose you encounter this task inside Kolla-Ansible:
+
+```yaml
+- name: Create configuration directory
+  ansible.builtin.file:
+    path: /etc/kolla/nova
+    state: directory
+```
+
+You don't have to search Google to understand what `ansible.builtin.file` does.
+
+You can execute:
+
+```bash
+ansible-doc ansible.builtin.file
+```
+
+It displays:
+- What the module does.
+- Available parameters.
+- Required parameters.
+- Examples.
+- Return values.
+
+Similarly:
+
+```bash
+ansible-doc ansible.builtin.template
+```
+
+```bash
+ansible-doc ansible.builtin.copy
+```
+
+```bash
+ansible-doc ansible.builtin.command
+```
+
+**This is one of the most useful habits you can develop while reading Kolla-Ansible source code.**
+
+Whenever you encounter an unfamiliar module, use `ansible-doc`.
+
+# 6. Now let's move towards the actual Kolla-Ansible internals
+
+We have finished inspecting your Ansible installation.
+
+Now I want to start teaching you something that directly affects every Kolla-Ansible deployment: **Inventory**.
+
+You already know inventory is a list of servers. But that is only half of the story.
+
+In Kolla-Ansible, inventory is also used to determine service placement.
+
+For example:
+
+- Which servers are controllers?
+- Which servers are compute nodes?
+- Which servers run Neutron agents?
+- Which servers run Cinder services?
+- Which servers participate in RabbitMQ?
+- Which servers should receive particular configuration files?
+
+Ansible uses inventory groups to target machines, while Kolla-Ansible uses those groups in its automation logic.
+
+## 7. Our next practical exercise
+
+Let's inspect your actual Kolla-Ansible inventory.
+
+I remember your inventory is located at:
+
+```text
+/root/kolla-ansible/ansible/inventory/multinode
+```
+
+Execute these commands.
+
+**Step 1: Check the inventory file**
+
+```bash
+ls -lh /root/kolla-ansible/ansible/inventory/multinode
+```
+
+**Step 2: Display the inventory structure**
+
+```bash
+ansible-inventory \
+-i /root/kolla-ansible/ansible/inventory/multinode \
+--graph
+```
+
+This is particularly useful because it displays inventory groups and their members in a tree-like structure.
+
+**Step 3: Check inventory variables for a particular host**
+
+```bash
+ansible-inventory \
+-i /root/kolla-ansible/ansible/inventory/multinode \
+--host cont1
+```
+
+This displays the variables associated with that host, if it is defined under that inventory hostname.
+
+Don't worry if the output is large. We will interpret it together.
+
+### What I want you to understand in the next lesson
+
+We will investigate this question:
+
+**Suppose cont1, cont2 and cont3 belong to the `[control]` group. How does Ansible know that a particular task should execute on all three controllers rather than on compute nodes?**
+
+Once you understand that, we can investigate how Kolla-Ansible uses inventory groups, roles and variables to deploy actual OpenStack services.
+
+We are moving from knowing Ansible commands to understanding how the automation engine thinks and executes instructions.

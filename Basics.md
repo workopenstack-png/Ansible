@@ -1640,3 +1640,1465 @@ We will investigate this question:
 Once you understand that, we can investigate how Kolla-Ansible uses inventory groups, roles and variables to deploy actual OpenStack services.
 
 We are moving from knowing Ansible commands to understanding how the automation engine thinks and executes instructions.
+my inventory was at root/multinode remeber this and yes the graph commnad presented in trree structure i cant paste as it is too long -i /root/kolla-ansible/ansible/inventory/multinode \
+--host cont1
+[WARNING]: Invalid characters were found in group names but not replaced, use -vvvv to see details
+[WARNING]: Could not match supplied host pattern, ignoring: cont1
+usage: ansible-inventory [-h] [--version] [-v] [-i INVENTORY] [-l SUBSET] [--vault-id VAULT_IDS] [-J | --vault-password-file VAULT_PASSWORD_FILES] [--playbook-dir BASEDIR] [-e EXTRA_VARS] [--list]
+                         [--host HOST] [--graph] [-y] [--toml] [--vars] [--export] [--output OUTPUT_FILE]
+                         [group]
+
+Show Ansible inventory information, by default it uses the inventory script JSON format
+
+positional arguments:
+  group                 The name of a group in the inventory, relevant when using --graph
+
+options:
+  --export              When doing --list, represent in a way that is optimized for export,not as an accurate representation of how Ansible has processed it
+  --output OUTPUT_FILE  When doing --list, send the inventory to a file instead of to the screen
+  --playbook-dir BASEDIR
+                        Since this tool does not use playbooks, use this as a substitute playbook directory. This sets the relative path for many features including roles/ group_vars/ etc.
+  --toml                Use TOML format instead of default JSON, ignored for --graph
+  --vars                Add vars to graph display, ignored unless used with --graph
+  --vault-id VAULT_IDS  the vault identity to use. This argument may be specified multiple times.
+  --vault-password-file VAULT_PASSWORD_FILES, --vault-pass-file VAULT_PASSWORD_FILES
+                        vault password file
+  --version             show program's version number, config file location, configured module search path, module location, executable location and exit
+  -J, --ask-vault-password, --ask-vault-pass
+                        ask for vault password
+  -e EXTRA_VARS, --extra-vars EXTRA_VARS
+                        set additional variables as key=value or YAML/JSON, if filename prepend with @. This argument may be specified multiple times.
+  -h, --help            show this help message and exit
+  -i INVENTORY, --inventory INVENTORY, --inventory-file INVENTORY
+                        specify inventory host path or comma separated host list. --inventory-file is deprecated. This argument may be specified multiple times.
+  -l SUBSET, --limit SUBSET
+                        further limit selected hosts to an additional pattern
+  -v, --verbose         Causes Ansible to print more debug messages. Adding multiple -v will increase the verbosity, the builtin plugins currently evaluate up to -vvvvvv. A reasonable level to start is   
+                        -vvv, connection debugging might require -vvvv. This argument may be specified multiple times.
+  -y, --yaml            Use YAML format instead of default JSON, ignored for --graph
+
+Actions:
+  One of following must be used on invocation, ONLY ONE!
+
+  --graph               create inventory graph, if supplying pattern it must be a valid group name. It will ignore limit
+  --host HOST           Output specific host info, works as inventory script. It will ignore limit
+  --list                Output all hosts info, works as inventory script
+ERROR! You must pass a single valid host to --host parameter
+(osp25.1) root@cont1:~# ansible-inventory -i /root/multinode --host cont1
+[WARNING]: Invalid characters were found in group names but not replaced, use -vvvv to see details
+{
+    "discovered_interpreter_python": {
+        "__ansible_unsafe": "/usr/bin/python3.12"
+    }
+}
+(osp25.1) root@cont1:~#
+You're right. Your actual inventory is located at:
+
+```bash
+/root/multinode
+```
+
+I'll use this path for all our future Kolla-Ansible exercises.
+
+Also, your output has revealed something interesting. Let's understand it rather than just moving forward.
+
+# 1. Why did the first command fail?
+
+You initially executed:
+
+```bash
+ansible-inventory -i /root/kolla-ansible/ansible/inventory/multinode --host cont1
+```
+
+You received:
+
+```text
+Could not match supplied host pattern, ignoring: cont1
+```
+
+There were actually two issues:
+
+1. We were using the wrong inventory file.
+2. Ansible couldn't find a host named `cont1` in that inventory.
+
+Remember, `--host` expects the hostname or inventory alias defined in the inventory, not necessarily the machine's actual Linux hostname.
+
+# 2. Why did the second command return only this?
+
+You executed:
+
+```bash
+ansible-inventory -i /root/multinode --host cont1
+```
+
+Output:
+
+```json
+{
+    "discovered_interpreter_python": {
+        "__ansible_unsafe": "/usr/bin/python3.12"
+    }
+}
+```
+
+This tells us that Ansible recognizes `cont1` as an inventory host.
+
+However, the output only contains one variable: `discovered_interpreter_python`.
+
+This variable identifies the Python interpreter discovered for that host during Ansible fact gathering.
+
+It does not mean that Ansible has discovered all the host's configuration.
+
+We will study facts and inventory variables separately.
+
+# 3. Let's understand your inventory without displaying thousands of lines
+
+Since your inventory graph is very large, we don't need to paste everything.
+
+Instead, execute this:
+
+```bash
+ansible-inventory -i /root/multinode --list | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+
+for group, details in data.items():
+    if group.startswith("_"):
+        continue
+    hosts = details.get("hosts", [])
+    print(f"\n[{group}]")
+    for host in hosts[:10]:
+        print(f"  {host}")
+    if len(hosts) > 10:
+        print(f"  ... and {len(hosts)-10} more")
+'
+```
+
+This will show:
+- Inventory group names.
+- Up to 10 hosts per group.
+- Number of additional hosts where applicable.
+
+It won't modify anything.
+
+Then execute:
+
+```bash
+ansible-inventory -i /root/multinode --graph control
+```
+
+Replace `control` with an actual group name if your inventory uses a different name.
+
+This displays only that group's hierarchy.
+
+---
+
+# 4. One important concept before our next lesson
+
+I want you to understand the difference between these three things:
+
+| Term | Meaning |
+|---|---|
+| Linux hostname | Name configured on the operating system |
+| Inventory hostname | Name by which Ansible identifies a machine |
+| `ansible_host` | Actual address Ansible uses to connect to that machine |
+
+For example, your inventory might contain:
+
+```ini
+[control]
+controller01 ansible_host=192.168.12.11
+```
+
+Here:
+
+- `controller01` is the inventory hostname.
+- `192.168.12.11` is the connection address.
+- The actual Linux hostname might be `cont1`.
+
+This distinction becomes very important in production environments.
+
+**Our next objective:** Understand how Ansible translates inventory groups into actual task execution on your OpenStack controllers and compute nodes.
+
+Run the inventory summary command and share its output. We'll use your real inventory to learn the next concept.
+yes this is also my confusion when i need to deoply the cloud this always confuses me how /etc/host entries and hostname and manged node names are connected can you give me different permutation and combination to understand like names changed and inventory name is differnet ,also explain me this commnad as it is a prduction cluster so i dont feel like confifent i dont want to break anything ansible-inventory -i /root/multinode --list | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+
+for group, details in data.items():
+    if group.startswith("_"):
+        continue
+    hosts = details.get("hosts", [])
+    print(f"\n[{group}]")
+    for host in hosts[:10]:
+        print(f"  {host}")
+    if len(hosts) > 10:
+        print(f"  ... and {len(hosts)-10} more")
+'
+This is an excellent question, and honestly, this confusion is very common when people start working with Ansible in production environments.
+
+I want you to understand three different naming systems:
+
+1. Linux hostname
+2. `/etc/hosts` entries and DNS resolution
+3. Ansible inventory hostname
+
+They are connected, but **they are not the same thing, and they don't have to contain identical names.**
+
+We'll use your OpenStack environment to understand this.
+
+Also, your concern about executing commands on a production cluster is absolutely valid. We will distinguish between commands that only inspect information and commands that can actually change infrastructure.
+
+# Part 1: Understand the three naming systems
+
+## 1. Linux hostname
+
+Every Linux machine has a hostname.
+
+For example, on your controller:
+
+```bash
+hostname
+```
+
+Output:
+
+```text
+cont1
+```
+
+This tells us that the operating system identifies itself as `cont1`.
+
+You can also execute:
+
+```bash
+hostnamectl
+```
+
+This displays hostname-related information.
+
+A hostname is configured at the operating-system level.
+
+For example:
+
+| Machine | Linux hostname |
+|---|---|
+| Controller 1 | cont1 |
+| Controller 2 | cont2 |
+| Controller 3 | cont3 |
+| Compute 1 | comp1 |
+| Compute 2 | comp2 |
+
+The hostname helps identify the machine within the operating system and across the network.
+
+## 2. What is `/etc/hosts`?
+
+Now imagine cont1 wants to communicate with cont2.
+
+It needs to know the IP address of cont2.
+
+One way Linux resolves hostnames is through `/etc/hosts`.
+
+For example, cont1 might have:
+
+```text
+192.168.12.11    cont1
+192.168.12.12    cont2
+192.168.12.13    cont3
+192.168.12.21    comp1
+192.168.12.22    comp2
+```
+
+This is essentially a local name-to-IP mapping.
+
+Think of it as a small address book.
+
+When an application attempts to resolve `cont2`, the operating system can consult this file and obtain `192.168.12.12`.
+
+However, `/etc/hosts` is not the only name-resolution mechanism. DNS can also perform this job.
+
+Linux generally follows the configured lookup order in:
+
+```bash
+cat /etc/nsswitch.conf
+```
+
+Look for:
+
+```text
+hosts: files dns
+```
+
+This means the system checks local files before DNS.
+
+The actual order depends on the configured NSS settings.
+
+**Important:** `/etc/hosts` does not tell Ansible which machines to manage. It helps the operating system resolve names into IP addresses.
+
+That distinction is extremely important.
+
+## 3. What is Ansible Inventory Hostname?
+
+Now we come to the third naming system.
+
+Suppose your inventory contains:
+
+```ini
+[control]
+cont1
+cont2
+cont3
+```
+
+Here, `cont1`, `cont2` and `cont3` are called **inventory hostnames** or inventory aliases.
+
+They are the names Ansible uses to identify the machines in its inventory.
+
+But what if your inventory looks like this?
+
+```ini
+[control]
+controller01 ansible_host=192.168.12.11
+controller02 ansible_host=192.168.12.12
+controller03 ansible_host=192.168.12.13
+```
+
+Now something interesting happens.
+
+Ansible sees:
+
+```text
+controller01
+```
+
+But it connects to:
+
+```text
+192.168.12.11
+```
+
+Why?
+
+Because of this variable:
+
+```ini
+ansible_host=192.168.12.11
+```
+
+It explicitly tells Ansible which address to use for the connection.
+
+Let's understand this with different combinations.
+
+# Part 2: Different permutations and combinations
+
+These examples are important. Read them carefully.
+
+## Scenario 1: All three names are identical
+
+Linux hostname:
+
+```text
+cont1
+```
+
+`/etc/hosts`:
+
+```text
+192.168.12.11 cont1
+```
+
+Inventory:
+
+```ini
+[control]
+cont1
+```
+
+What happens?
+
+1. Ansible reads the inventory hostname `cont1`.
+2. It doesn't find an explicit `ansible_host`.
+3. It uses `cont1` as the connection address.
+4. The operating system resolves `cont1` using `/etc/hosts` or DNS.
+5. SSH connects to `192.168.12.11`.
+6. The remote operating system identifies itself as `cont1`.
+
+Everything matches.
+
+This is the simplest arrangement.
+
+## Scenario 2: Inventory name is different from Linux hostname
+
+Linux hostname:
+
+```text
+cont1
+```
+
+`/etc/hosts`:
+
+```text
+192.168.12.11 cont1
+```
+
+Inventory:
+
+```ini
+[control]
+controller01 ansible_host=192.168.12.11
+```
+
+What happens?
+
+| Component | Value |
+|---|---|
+| Linux hostname | cont1 |
+| `/etc/hosts` name | cont1 |
+| Inventory hostname | controller01 |
+| `ansible_host` | 192.168.12.11 |
+
+Ansible identifies the machine as `controller01`.
+
+But it connects to `192.168.12.11`.
+
+After connecting, if you execute:
+
+```bash
+hostname
+```
+
+on that remote machine, it returns:
+
+```text
+cont1
+```
+
+**This is perfectly valid.**
+
+The inventory alias does not have to match the Linux hostname.
+
+## Scenario 3: Inventory name and Linux hostname are different, but DNS is used
+
+Linux hostname:
+
+```text
+cont1
+```
+
+DNS record:
+
+```text
+controller01.example.com -> 192.168.12.11
+```
+
+Inventory:
+
+```ini
+[control]
+controller01.example.com
+```
+
+Here:
+
+- Ansible identifies the host using its FQDN.
+- The operating system resolves that FQDN through DNS.
+- SSH connects to the resulting IP.
+- The remote machine still identifies itself as `cont1`.
+
+Again, perfectly valid.
+
+## Scenario 4: Inventory name is different, and `/etc/hosts` resolves it
+
+Linux hostname:
+
+```text
+cont1
+```
+
+`/etc/hosts`:
+
+```text
+192.168.12.11 controller01
+```
+
+Inventory:
+
+```ini
+[control]
+controller01
+```
+
+There is no `ansible_host`.
+
+What happens?
+
+Ansible uses `controller01` as the connection address.
+
+The operating system checks `/etc/hosts`, resolves it to `192.168.12.11`, and SSH connects to that address.
+
+The remote hostname remains `cont1`.
+
+## Scenario 5: Inventory alias and IP are completely different
+
+Linux hostname:
+
+```text
+openstack-controller-a
+```
+
+`/etc/hosts`:
+
+```text
+192.168.12.11 openstack-controller-a
+```
+
+Inventory:
+
+```ini
+[control]
+production-db-node ansible_host=192.168.12.11
+```
+
+This also works technically.
+
+Ansible identifies the machine as:
+
+```text
+production-db-node
+```
+
+But connects to:
+
+```text
+192.168.12.11
+```
+
+The remote Linux hostname is:
+
+```text
+openstack-controller-a
+```
+
+However, using misleading inventory names like this is a bad operational practice, particularly in Kolla-Ansible.
+
+---
+
+# Part 3: Visualise the entire relationship
+
+This is the most important diagram to remember.
+
+
+
+Imagine the following configuration:
+
+**On your control node (cont1):**
+
+Inventory:
+
+```ini
+[compute]
+compute01 ansible_host=192.168.12.21
+```
+
+Ansible processes it:
+
+```text
+Inventory hostname
+       |
+       v
+   compute01
+       |
+       v
+ansible_host variable
+       |
+       v
+ 192.168.12.21
+       |
+       v
+      SSH
+       |
+       v
+   Remote server
+       |
+       v
+hostname command
+       |
+       v
+      comp1
+```
+
+See the difference?
+
+Ansible's inventory identity and the remote Linux hostname are two separate things.
+
+### One more important detail
+
+There are two different `/etc/hosts` files involved in a typical setup:
+
+- `/etc/hosts` on cont1: used when cont1 resolves names for its outgoing connections.
+- `/etc/hosts` on comp1: used when comp1 resolves names for its own connections.
+
+They are independent files.
+
+If you have a hostname mapping on cont1, it does not automatically exist on comp1.
+
+---
+
+# Part 4: Why this matters so much in Kolla-Ansible
+
+Let's connect this to your actual work.
+
+Suppose your inventory contains:
+
+```ini
+[control]
+cont1
+cont2
+cont3
+
+[compute]
+comp1
+comp2
+comp3
+```
+
+Kolla-Ansible uses these inventory groups to determine where to execute particular tasks.
+
+For example, conceptually:
+
+```yaml
+- name: Configure Nova Compute
+  hosts: compute
+  tasks:
+    - name: Configure Nova
+      ...
+```
+
+Ansible sees:
+
+```text
+[compute]
+comp1
+comp2
+comp3
+```
+
+And executes the task on those three inventory hosts.
+
+But suppose you rename the inventory aliases:
+
+```ini
+[compute]
+server01 ansible_host=192.168.12.21
+server02 ansible_host=192.168.12.22
+server03 ansible_host=192.168.12.23
+```
+
+The machines may still be reachable.
+
+However, Kolla-Ansible can use inventory hostnames in its variables and service configuration logic. Changing inventory aliases in an existing deployment can therefore have consequences beyond SSH connectivity.
+
+**Never casually rename production inventory hosts just because Ansible allows different aliases.**
+
+For an existing Kolla-Ansible cloud, maintain consistency between inventory, host identity and the deployment's existing configuration.
+
+---
+
+# Part 5: Is your inventory summary command safe?
+
+Now let's address your concern about this command.
+
+You are right to be cautious because cont1 is a production controller.
+
+Here is the command again:
+
+```bash
+ansible-inventory -i /root/multinode --list | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+
+for group, details in data.items():
+    if group.startswith("_"):
+        continue
+    hosts = details.get("hosts", [])
+    print(f"\n[{group}]")
+    for host in hosts[:10]:
+        print(f"  {host}")
+    if len(hosts) > 10:
+        print(f"  ... and {len(hosts)-10} more")
+'
+```
+
+Let's break it down.
+
+## Step 1: `ansible-inventory`
+
+```bash
+ansible-inventory
+```
+
+This is an Ansible inspection utility.
+
+It reads and processes inventory information.
+
+It does not deploy OpenStack.
+
+## Step 2: `-i /root/multinode`
+
+```bash
+-i /root/multinode
+```
+
+This tells Ansible:
+
+"Use `/root/multinode` as my inventory source."
+
+It doesn't modify the inventory.
+
+## Step 3: `--list`
+
+```bash
+--list
+```
+
+This asks Ansible to display the inventory in JSON format.
+
+For example, the underlying output might look like:
+
+```json
+{
+    "control": {
+        "hosts": [
+            "cont1",
+            "cont2",
+            "cont3"
+        ]
+    },
+    "compute": {
+        "hosts": [
+            "comp1",
+            "comp2"
+        ]
+    }
+}
+```
+
+This is only an illustration of the output structure.
+
+## Step 4: The pipe symbol `|`
+
+```bash
+|
+```
+
+This is a Linux shell feature called a pipe.
+
+It takes the output from the command on the left and passes it as input to the command on the right.
+
+For example:
+
+```bash
+cat /etc/hosts | grep cont1
+```
+
+Here:
+
+- `cat` reads the file.
+- `grep` receives its output.
+- `grep` displays matching lines.
+
+In our case:
+
+```bash
+ansible-inventory --list | python3
+```
+
+Ansible generates JSON, and Python processes that JSON.
+
+## Step 5: Python processes the JSON
+
+```python
+import json, sys
+data = json.load(sys.stdin)
+```
+
+Let's understand:
+
+- `json` is a Python library for processing JSON.
+- `sys.stdin` reads incoming data from the pipe.
+- `json.load()` converts the JSON text into Python data structures.
+
+Now:
+
+```python
+for group, details in data.items():
+```
+
+This loops through inventory groups.
+
+For example:
+
+```text
+control
+compute
+network
+storage
+```
+
+Next:
+
+```python
+if group.startswith("_"):
+    continue
+```
+
+This skips internal inventory entries whose names start with an underscore.
+
+Then:
+
+```python
+hosts = details.get("hosts", [])
+```
+
+This retrieves the hosts directly listed in that group.
+
+And:
+
+```python
+for host in hosts[:10]:
+```
+
+This prints a maximum of 10 hosts per group.
+
+Finally:
+
+```python
+if len(hosts) > 10:
+    print(f"... and {len(hosts)-10} more")
+```
+
+If there are 50 hosts, it prints 10 and tells you that 40 more exist.
+
+**One limitation:** This script displays direct group membership. It doesn't recursively expand nested child groups, so it is a summary rather than a complete representation of every group's inherited membership.
+
+## Is this safe on production?
+
+Yes. For your current static inventory file, this is a read-only inspection operation.
+
+Let's classify the commands:
+
+| Command | Operation | Production risk |
+|---|---|---|
+| `hostname` | Reads hostname | Safe |
+| `hostnamectl` | Displays hostname | Safe |
+| `cat /etc/hosts` | Reads file | Safe |
+| `getent hosts cont2` | Resolves hostname | Safe |
+| `ansible --version` | Displays version | Safe |
+| `ansible-inventory --graph` | Reads inventory | Safe |
+| `ansible-inventory --list` | Reads inventory | Safe |
+| `ansible-inventory --host cont1` | Reads host variables | Safe |
+| `ansible-playbook deploy.yml` | Executes automation | Requires review |
+
+A small qualification: dynamic inventory sources can execute inventory plugins or scripts during parsing. But they still don't execute deployment tasks. Your `/root/multinode` inventory should be inspected to establish its source type.
+
+---
+
+# Part 6: Let's verify this on your actual production environment
+
+I want you to execute the following commands.
+
+They are inspection commands; none changes hostname, DNS, inventory or OpenStack configuration.
+
+**On cont1:**
+
+### 1. Check the Linux hostname
+
+```bash
+hostname
+```
+
+### 2. Check the hostname configuration
+
+```bash
+hostnamectl
+```
+
+### 3. Check the hosts file
+
+```bash
+cat /etc/hosts
+```
+
+### 4. Check how Linux resolves your controller names
+
+```bash
+getent hosts cont1 cont2 cont3
+```
+
+### 5. Check how Linux resolves your compute names
+
+```bash
+getent hosts comp1 comp2 comp3
+```
+
+### 6. Check the actual inventory entries
+
+```bash
+grep -nE '^\[|^[^#[:space:]][^=]*' /root/multinode | head -80
+```
+
+This last command displays the first 80 matching inventory lines, including group headers and host definitions. Review the output before sharing it, and redact any sensitive IPs or connection details if necessary.
+
+---
+
+## Your understanding test
+
+Consider this configuration:
+
+Linux hostname:
+
+```text
+nova-compute-01
+```
+
+`/etc/hosts`:
+
+```text
+192.168.12.50 nova-compute-01
+```
+
+Inventory:
+
+```ini
+[compute]
+worker01 ansible_host=192.168.12.50
+```
+
+Answer these three questions:
+
+1. What name will Ansible use to identify this machine?
+2. Which IP address will Ansible use to establish its SSH connection?
+3. If you execute `hostname` on the remote machine, what will it return?
+
+Once you answer, we'll move to the next important concept: **how Ansible connects to managed nodes using SSH, how it executes modules remotely, and how `become: true` gives it root privileges.**
+
+That will help you understand exactly what happens when Kolla-Ansible starts executing tasks on your controllers and compute nodes.
+Perfect! All three answers are correct. You've understood the relationship between inventory identity, connection address and Linux hostname.
+
+Let's lock this into your understanding:
+
+| Question | Your answer | Correct |
+|---|---|---|
+| Ansible inventory identity | `worker01` | ✅ |
+| SSH destination | `192.168.12.50` | ✅ |
+| Remote Linux hostname | `nova-compute-01` | ✅ |
+
+One important takeaway:
+
+**Ansible uses `worker01` as its internal inventory identity, but it connects to `192.168.12.50`, where the operating system identifies itself as `nova-compute-01`.**
+
+Now let's move to the next fundamental concept.
+
+# Lesson 3: How Ansible connects to managed nodes using SSH
+
+This is where we start understanding what actually happens when you execute Kolla-Ansible deployment commands.
+
+## 1. First, understand SSH in Ansible
+
+You already know how to connect manually to a compute node:
+
+```bash
+ssh root@192.168.12.50
+```
+
+You enter the remote server.
+
+Now imagine you have 100 compute nodes.
+
+Would you manually SSH into every server?
+
+No. Ansible automates this process.
+
+For example:
+
+```ini
+[compute]
+worker01 ansible_host=192.168.12.50
+worker02 ansible_host=192.168.12.51
+worker03 ansible_host=192.168.12.52
+```
+
+You execute an Ansible command from cont1.
+
+Ansible establishes SSH connections to the managed nodes.
+
+Conceptually:
+
+```text
+                 CONT1
+             Ansible Control
+                   |
+          Ansible SSH Plugin
+                   |
+        -----------------------
+        |          |          |
+        v          v          v
+      SSH        SSH        SSH
+        |          |          |
+        v          v          v
+     worker01  worker02   worker03
+     .50       .51        .52
+```
+
+This is how Ansible communicates with Linux managed nodes.
+
+Ansible generally doesn't require an Ansible agent on those machines.
+
+---
+
+## 2. What happens after SSH connection?
+
+This is where things become interesting.
+
+Suppose you have this playbook:
+
+```yaml
+- name: Check disk space
+  hosts: compute
+
+  tasks:
+    - name: Execute disk usage command
+      ansible.builtin.command: df -h
+```
+
+What happens internally?
+
+### Step 1: Ansible reads the playbook
+
+It identifies:
+
+```yaml
+hosts: compute
+```
+
+It checks the inventory and identifies all machines belonging to the `compute` group.
+
+### Step 2: Ansible establishes SSH connections
+
+It connects to the managed nodes.
+
+### Step 3: Ansible prepares the module
+
+Remember this:
+
+```yaml
+ansible.builtin.command:
+```
+
+Ansible needs to execute the implementation of this module on the managed machine.
+
+For typical Linux modules, Ansible prepares a Python-based module payload and transfers it to a temporary location on the managed node.
+
+For example, conceptually:
+
+```text
+/tmp/.ansible/tmp/ansible-tmp-xxxxx/
+```
+
+The exact execution mechanism can vary depending on the module and settings such as pipelining.
+
+### Step 4: The module executes remotely
+
+The module executes:
+
+```bash
+df -h
+```
+
+on the managed node.
+
+### Step 5: Results return to the control node
+
+The module returns structured results, generally JSON, to Ansible.
+
+Ansible processes the result and displays something like:
+
+```text
+TASK [Execute disk usage command]
+
+ok: [worker01]
+ok: [worker02]
+ok: [worker03]
+```
+
+### Step 6: Temporary files are cleaned up
+
+Ansible normally cleans up temporary module files after execution.
+
+That's the basic lifecycle of a typical Ansible task.
+
+---
+
+# 3. What is `become: true`?
+
+This is particularly important in Kolla-Ansible.
+
+Imagine you SSH into a compute node using a normal user:
+
+```bash
+ssh ubuntu@192.168.12.50
+```
+
+Now execute:
+
+```bash
+apt install docker.io
+```
+
+You will probably receive a permission error.
+
+Why?
+
+Because installing packages requires root privileges.
+
+Normally, you would execute:
+
+```bash
+sudo apt install docker.io
+```
+
+Ansible handles this through privilege escalation.
+
+Example:
+
+```yaml
+- name: Install Docker
+  hosts: compute
+
+  become: true
+
+  tasks:
+    - name: Install Docker package
+      ansible.builtin.apt:
+        name: docker.io
+        state: present
+```
+
+Here:
+
+```yaml
+become: true
+```
+
+tells Ansible to execute tasks with elevated privileges.
+
+On Linux, the default become mechanism is generally `sudo`.
+
+The execution looks like this:
+
+```text
+             CONT1
+               |
+               | SSH
+               |
+               v
+          COMPUTE NODE
+               |
+               v
+          SSH USER
+          (ubuntu)
+               |
+               v
+          sudo / become
+               |
+               v
+             ROOT
+               |
+               v
+       Execute privileged task
+```
+
+One important distinction:
+
+- `remote_user` determines which user Ansible initially connects as.
+- `become` determines whether Ansible escalates privileges.
+- `become_user` determines which user it escalates to (root by default).
+
+These are three different concepts.
+
+---
+
+# 4. Connect this to your Kolla-Ansible environment
+
+You will frequently encounter tasks like:
+
+```yaml
+- name: Create configuration directory
+  become: true
+  ansible.builtin.file:
+    path: /etc/kolla/nova-compute
+    state: directory
+```
+
+Why is `become: true` needed?
+
+Because `/etc/kolla/` is a system configuration directory and typically requires root privileges.
+
+Similarly, Kolla-Ansible needs privileged access to perform operations such as:
+
+- Managing Docker containers.
+- Creating configuration directories.
+- Deploying service configuration files.
+- Managing system services.
+- Configuring networking.
+
+This is why understanding SSH and privilege escalation is essential.
+
+---
+
+# 5. Your next practical exercise
+
+Before executing anything against production, let's inspect how your inventory defines SSH connectivity.
+
+Run:
+
+```bash
+grep -nE 'ansible_user|ansible_host|ansible_port|ansible_ssh|ansible_become|ansible_connection' /root/multinode
+```
+
+This only reads the inventory file.
+
+Also execute:
+
+```bash
+grep -nE 'remote_user|become|private_key|pipelining|timeout' /etc/ansible/ansible.cfg
+```
+
+This only reads Ansible configuration.
+
+If the commands return nothing, that's fine. Ansible may be using defaults or variables defined elsewhere.
+
+**Don't execute an Ansible playbook or deployment command for this exercise.**
+
+We will first understand where your SSH user, connection details and privilege escalation settings come from.
+
+### What we will learn after this
+
+1. Ansible Facts — how Ansible discovers CPU, RAM, IP addresses, OS and other machine information.
+2. Variables — how Kolla-Ansible decides which configuration values to use.
+3. Jinja2 — how configuration templates become actual OpenStack configuration files.
+4. Roles and handlers — how Kolla-Ansible organizes and executes service deployment.
+
+The ultimate goal is to understand the complete journey from an Ansible task to an actual Docker container running Nova, Keystone or Neutron.
+(osp25.1) root@cont1:~# grep -nE 'ansible_user|ansible_host|ansible_port|ansible_ssh|ansible_become|ansible_connection' /root/multinode
+10:#control[01:03]     ansible_user=kolla
+98:localhost       ansible_connection=local
+(osp25.1) root@cont1:~# grep -nE 'remote_user|become|private_key|pipelining|timeout' /etc/ansible/ansible.cfg
+8:pipelining = True
+(osp25.1) root@cont1:~# 
+i couldnt understand is ansible uses the user named ansible to ssh into manged node moreover on the manged there is no ansible user
+Good question. This is an important distinction, and your confusion is completely understandable.
+
+**No, Ansible does not automatically use a Linux user named `ansible` to connect to managed nodes.**
+
+Ansible needs a username for SSH, but that username can be different depending on your configuration.
+
+## 1. Which user does Ansible use?
+
+Ansible follows this general order to determine the SSH user:
+
+1. `ansible_user` specified for a host in the inventory.
+2. `remote_user` specified in the playbook or configuration.
+3. If neither is specified, it generally uses the user running the Ansible command.
+
+For example, if you execute Ansible as:
+
+```bash
+root@cont1:~#
+```
+
+and no SSH username is configured, Ansible generally attempts to connect using `root`.
+
+But your inventory contains:
+
+```ini
+#control[01:03] ansible_user=kolla
+```
+
+Notice the `#` at the beginning.
+
+**That line is commented out. It is not active configuration.**
+
+Therefore, it does not tell Ansible to use `kolla`.
+
+## 2. What about your `/root/multinode` inventory?
+
+Your grep output shows:
+
+```ini
+localhost ansible_connection=local
+```
+
+This means Ansible has explicitly been told to use a local connection for `localhost`.
+
+It does not use SSH for that inventory entry.
+
+Your grep output does not show an active `ansible_user` or `ansible_host` setting.
+
+## 3. What about `pipelining = True`?
+
+You found:
+
+```ini
+pipelining = True
+```
+
+This is unrelated to the SSH username.
+
+Pipelining is an optimization that can reduce the number of SSH operations by sending module execution data through the SSH connection rather than transferring it through a temporary file in the usual way.
+
+It does not create an `ansible` user or determine which user Ansible logs in as.
+
+## 4. Let's verify which SSH user Kolla-Ansible actually uses
+
+Before assuming anything, let's inspect the effective configuration.
+
+Run this read-only command:
+
+```bash
+ansible-config dump | grep -E 'DEFAULT_REMOTE_USER|DEFAULT_BECOME|DEFAULT_BECOME_USER|DEFAULT_PRIVATE_KEY_FILE|HOST_KEY_CHECKING|PERSISTENT'
+```
+
+Also run:
+
+```bash
+grep -nE '^[[:space:]]*(ansible_user|ansible_ssh_user|ansible_host|ansible_become|ansible_become_user)' /root/multinode
+```
+
+These commands only inspect configuration; they do not connect to managed nodes or change anything.
+
+**One important thing to remember:**
+
+- `root` on cont1 = the user running Ansible.
+- `ansible_user` = the SSH login username Ansible uses.
+- `become_user` = the account Ansible switches to after connecting, usually root.
+
+These can all be different.
+
+Let's establish the actual SSH user in your environment before moving forward.
+(osp25.1) root@cont1:~# ansible-config dump | grep -E 'DEFAULT_REMOTE_USER|DEFAULT_BECOME|DEFAULT_BECOME_USER|DEFAULT_PRIVATE_KEY_FILE|HOST_KEY_CHECKING|PERSISTENT'
+DEFAULT_BECOME(default) = False
+DEFAULT_BECOME_ASK_PASS(default) = False
+DEFAULT_BECOME_EXE(default) = None
+DEFAULT_BECOME_FLAGS(default) =
+DEFAULT_BECOME_METHOD(default) = sudo
+DEFAULT_BECOME_USER(default) = root
+DEFAULT_PRIVATE_KEY_FILE(default) = None
+DEFAULT_REMOTE_USER(default) = None
+HOST_KEY_CHECKING(default) = True
+PERSISTENT_COMMAND_TIMEOUT(default) = 30
+PERSISTENT_CONNECT_RETRY_TIMEOUT(default) = 15
+PERSISTENT_CONNECT_TIMEOUT(default) = 30
+PERSISTENT_CONTROL_PATH_DIR(default) = /root/.ansible/pc
+USE_PERSISTENT_CONNECTIONS(default) = False
+(osp25.1) root@cont1:~# grep -nE '^[[:space:]]*(ansible_user|ansible_ssh_user|ansible_host|ansible_become|ansible_become_user)' /root/multinode
+(osp25.1) root@cont1:~#
+Excellent. Now we have a clearer picture of your Ansible configuration.
+
+Let's understand what your output tells us.
+
+## 1. Your effective Ansible configuration
+
+You got:
+
+```ini
+DEFAULT_REMOTE_USER(default) = None
+DEFAULT_BECOME(default) = False
+DEFAULT_BECOME_METHOD(default) = sudo
+DEFAULT_BECOME_USER(default) = root
+DEFAULT_PRIVATE_KEY_FILE(default) = None
+```
+
+Here's what each means:
+
+| Setting | Your value | Meaning |
+|---|---|---|
+| `DEFAULT_REMOTE_USER` | None | No default SSH username configured |
+| `DEFAULT_BECOME` | False | Privilege escalation is disabled by default |
+| `DEFAULT_BECOME_METHOD` | sudo | If enabled, sudo is the escalation method |
+| `DEFAULT_BECOME_USER` | root | If escalation is enabled, target user is root |
+| `DEFAULT_PRIVATE_KEY_FILE` | None | No default SSH private key configured |
+
+The `(default)` label means Ansible is using its built-in default rather than an explicitly configured value.
+
+## 2. So which user does Ansible use?
+
+You execute Ansible from:
+
+```bash
+(osp25.1) root@cont1:~#
+```
+
+Your configuration does not specify an SSH user, and your inventory does not specify one either.
+
+Therefore, **if you run an Ansible command without overriding the SSH user, Ansible will generally try to connect as root.**
+
+For example:
+
+```bash
+ansible compute -i /root/multinode -m command -a "hostname"
+```
+
+Conceptually, Ansible attempts something equivalent to:
+
+```bash
+ssh root@<managed-node>
+```
+
+This does not mean the managed node needs an `ansible` user.
+
+It needs whichever account Ansible is configured to use, and that account must have working SSH access.
+
+## 3. One important distinction: SSH user vs become user
+
+Imagine this scenario:
+
+- Control node: `cont1`
+- Managed node: `comp1`
+- SSH login user: `ubuntu`
+- Become user: `root`
+
+The process would look like this:
+
+```text
+cont1 (Ansible running as root)
+          |
+          | SSH login as ubuntu
+          v
+       comp1
+          |
+          | sudo
+          v
+         root
+```
+
+Ansible first connects as `ubuntu`, then uses sudo to become root if `become: true` is enabled.
+
+In your current configuration, `become` is disabled by default. A playbook or task can still explicitly enable it.
+
+## 4. One question to investigate
+
+We have established the defaults, but we haven't yet established which SSH user Kolla-Ansible actually uses when deploying your OpenStack environment.
+
+Kolla-Ansible may specify connection settings in its own playbooks or inventory variables.
+
+**Next, let's inspect the Kolla-Ansible configuration without changing anything:**
+
+```bash
+grep -nE 'ansible_user|ansible_ssh_user|ansible_become|remote_user|become:' \
+/root/kolla-ansible/ansible/*.yml
+```
+
+This is a read-only search. It may not find settings defined indirectly through roles or variables, but it is a useful starting point.
+
+The key lesson: **Ansible is an automation engine, not a Linux user.** There is no requirement to create a Linux account named `ansible` on every managed node.
